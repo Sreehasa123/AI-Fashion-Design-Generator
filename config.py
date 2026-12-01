@@ -8,10 +8,34 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
+
+
+def _get_setting(key: str, default: str = "") -> str:
+    """Read a setting from os.environ, falling back to non-empty .env or Streamlit secrets."""
+    env_val = os.getenv(key, "").strip()
+    if env_val:
+        return env_val
+
+    env_file = BASE_DIR / ".env"
+    if env_file.is_file():
+        file_val = str(dotenv_values(env_file).get(key) or "").strip()
+        if file_val:
+            return file_val
+
+    try:
+        import streamlit as st
+
+        secret_val = str(st.secrets.get(key, "")).strip()
+        if secret_val:
+            return secret_val
+    except Exception:
+        pass
+
+    return default
 
 
 def _parse_int(value: str | None, default: int, minimum: int = 1) -> int:
@@ -79,19 +103,19 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    """Load configuration from environment variables and ensure directories exist."""
+    """Load configuration from environment variables, .env, or Streamlit secrets."""
     load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
 
-    ai_provider = os.getenv("AI_PROVIDER", "huggingface").strip().lower() or "huggingface"
-    hf_token = os.getenv("HF_TOKEN", "").strip()
-    hf_model_id = os.getenv("HF_MODEL_ID", "black-forest-labs/FLUX.1-schnell").strip()
-    hf_inference_provider = os.getenv("HF_INFERENCE_PROVIDER", "auto").strip() or "auto"
-    local_model_id = os.getenv("LOCAL_MODEL_ID", "stabilityai/stable-diffusion-xl-base-1.0").strip()
-    timeout = _parse_int(os.getenv("AI_REQUEST_TIMEOUT"), default=120, minimum=10)
-    output_dir = _resolve_path(os.getenv("OUTPUT_DIRECTORY", "generated_designs"), "generated_designs")
-    db_path = _resolve_path(os.getenv("DATABASE_PATH", "data/stylegen.db"), "data/stylegen.db")
-    log_level = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
-    max_upload_mb = _parse_int(os.getenv("MAX_UPLOAD_SIZE_MB"), default=5, minimum=1)
+    ai_provider = _get_setting("AI_PROVIDER", "huggingface").lower() or "huggingface"
+    hf_token = _get_setting("HF_TOKEN", "")
+    hf_model_id = _get_setting("HF_MODEL_ID", "black-forest-labs/FLUX.1-schnell")
+    hf_inference_provider = _get_setting("HF_INFERENCE_PROVIDER", "auto") or "auto"
+    local_model_id = _get_setting("LOCAL_MODEL_ID", "stabilityai/stable-diffusion-xl-base-1.0")
+    timeout = _parse_int(_get_setting("AI_REQUEST_TIMEOUT"), default=120, minimum=10)
+    output_dir = _resolve_path(_get_setting("OUTPUT_DIRECTORY", "generated_designs"), "generated_designs")
+    db_path = _resolve_path(_get_setting("DATABASE_PATH", "data/stylegen.db"), "data/stylegen.db")
+    log_level = _get_setting("LOG_LEVEL", "INFO").upper() or "INFO"
+    max_upload_mb = _parse_int(_get_setting("MAX_UPLOAD_SIZE_MB"), default=5, minimum=1)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     db_path.parent.mkdir(parents=True, exist_ok=True)
