@@ -37,10 +37,18 @@ Fashion designers, boutique labels, students, and apparel entrepreneurs often st
 - **Intelligent Prompt Generation Engine**:
   - Converts validated attributes into detailed couture prompts with fabric texture descriptors and conflict resolution.
   - Interactive prompt preview and fine-tuning before image generation.
-- **Real Pretrained AI Integration**:
-  - Pluggable provider layer (`huggingface` serverless Inference Providers and optional `local_diffusers`).
+- **Real Pretrained AI Integration & Multi-Provider Switching**:
+  - Pluggable `BaseImageProvider` architecture supporting **5 interchangeable backends**:
+    1. `huggingface` — Hugging Face Inference Providers (`InferenceClient`)
+    2. `pollinations` — Pollinations AI (`gen.pollinations.ai`)
+    3. `together` — Together AI Images API (`/v1/images/generations`, including `FLUX.1-schnell-Free`)
+    4. `fal` — Fal.ai Serverless REST API (`fal.run/fal-ai/flux/schnell`)
+    5. `local_diffusers` — Local PyTorch + Diffusers GPU execution
+  - Switch providers cleanly via `AI_PROVIDER` in `.env` or live in the Streamlit sidebar.
+  - Explicit **HTTP 402 Payment Required / Insufficient Credits** detection (`PaymentRequiredError`) with actionable guidance, alongside `401/403`, `429`, `404/503`, and timeout handling.
+  - Never fabricates or substitutes fake/placeholder images when an API call fails.
   - Capability-aware parameter handling (never passes unsupported parameters to distilled models like `FLUX.1-schnell`).
-  - Multi-variation generation (1–4 designs), reproducible fixed-seed support, request timeouts, and clear error diagnostics.
+  - Multi-variation generation (1–4 designs) and reproducible fixed-seed support.
 - **OpenCV & Pillow Image Pipeline**:
   - Lossless PNG serialization, EXIF-safe RGB normalization, and OpenCV k-means dominant colour palette extraction.
 - **SQLite Gallery & Audit History**:
@@ -89,8 +97,11 @@ STYLEGEN-AI/
 |   |   |-- prompt_builder.py            # Natural-language fashion prompt synthesizer
 |   |   |-- image_generator.py           # Orchestrator & provider factory
 |   |   |-- providers/
-|   |       |-- base_provider.py         # Abstract provider & structured error taxonomy
+|   |       |-- base_provider.py         # Abstract provider & error taxonomy (incl. HTTP 402)
 |   |       |-- huggingface_provider.py  # Hugging Face InferenceClient provider
+|   |       |-- pollinations_provider.py # Pollinations AI (gen.pollinations.ai) provider
+|   |       |-- together_provider.py     # Together AI (/v1/images/generations) provider
+|   |       |-- fal_provider.py          # Fal.ai (fal.run) provider
 |   |       |-- local_diffusers_provider.py # Optional local PyTorch/Diffusers GPU provider
 |   |-- services/
 |   |   |-- design_service.py            # End-to-end design creation & history workflow
@@ -166,17 +177,36 @@ Copy-Item .env.example .env
 # cp .env.example .env
 ```
 
-Edit `.env` and add your Hugging Face token:
+Edit `.env` and choose your preferred provider (`AI_PROVIDER`):
 
 ```ini
+# Provider options: huggingface | pollinations | together | fal | local_diffusers
 AI_PROVIDER=huggingface
+
+# 1. Hugging Face Inference Providers
 HF_TOKEN=hf_your_actual_token_here
 HF_MODEL_ID=black-forest-labs/FLUX.1-schnell
 HF_INFERENCE_PROVIDER=auto
+
+# 2. Pollinations AI (optional/free key from https://enter.pollinations.ai)
+POLLINATIONS_API_KEY=
+POLLINATIONS_MODEL_ID=flux
+
+# 3. Together AI (https://api.together.xyz/settings/api-keys)
+TOGETHER_API_KEY=
+TOGETHER_MODEL_ID=black-forest-labs/FLUX.1-schnell-Free
+
+# 4. Fal.ai (https://fal.ai/dashboard/keys)
+FAL_KEY=
+FAL_MODEL_ID=fal-ai/flux/schnell
+
 AI_REQUEST_TIMEOUT=120
 OUTPUT_DIRECTORY=generated_designs
 DATABASE_PATH=data/stylegen.db
 ```
+
+### Handling HTTP 402 Payment Required on Hugging Face
+If your Hugging Face account runs out of monthly included inference credits (`HTTP 402 Payment Required`), STYLEGEN AI will report the credit/payment error clearly without faking an image. You can immediately switch **AI Provider** in the left sidebar (or update `AI_PROVIDER` in `.env`) to `pollinations`, `together`, `fal`, or `local_diffusers`.
 
 ### How to Create `HF_TOKEN`
 1. Visit [Hugging Face Access Tokens](https://huggingface.co/settings/tokens).

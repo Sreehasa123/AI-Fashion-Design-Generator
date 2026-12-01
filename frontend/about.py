@@ -33,9 +33,10 @@ def render_about_page(config: AppConfig) -> None:
     with a2:
         render_info_card(
             "Pluggable AI Provider Layer",
-            "Supports serverless Hugging Face Inference Providers (`huggingface`) for CPU/cloud "
-            "deployments and optional local GPU execution via `local_diffusers`, configured purely "
-            "through environment variables with zero hardcoded secrets.",
+            "Supports multiple interchangeable text-to-image backends: Hugging Face Inference "
+            "Providers (`huggingface`), Pollinations AI (`pollinations`), Together AI (`together`), "
+            "Fal.ai (`fal`), and local PyTorch Diffusers (`local_diffusers`), configured via "
+            "environment variables or the sidebar switcher with zero hardcoded secrets.",
         )
 
     render_section_header("Selected AI Models & Justification")

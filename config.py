@@ -74,6 +74,12 @@ class AppConfig:
     log_level: str
     max_upload_size_mb: int
     supported_image_formats: tuple[str, ...] = ("png", "jpg", "jpeg", "webp")
+    pollinations_api_key: str = ""
+    pollinations_model_id: str = "flux"
+    together_api_key: str = ""
+    together_model_id: str = "black-forest-labs/FLUX.1-schnell-Free"
+    fal_key: str = ""
+    fal_model_id: str = "fal-ai/flux/schnell"
 
     @property
     def has_hf_token(self) -> bool:
@@ -81,10 +87,46 @@ class AppConfig:
         return bool(self.hf_token and self.hf_token.strip())
 
     @property
+    def has_together_api_key(self) -> bool:
+        """Return True when a non-empty Together AI API key is configured."""
+        return bool(self.together_api_key and self.together_api_key.strip())
+
+    @property
+    def has_fal_key(self) -> bool:
+        """Return True when a non-empty Fal.ai API key is configured."""
+        return bool(self.fal_key and self.fal_key.strip())
+
+    @property
+    def has_pollinations_api_key(self) -> bool:
+        """Return True when a non-empty Pollinations API key is configured."""
+        return bool(self.pollinations_api_key and self.pollinations_api_key.strip())
+
+    @property
+    def active_provider_has_credentials(self) -> bool:
+        """Return True if the currently selected provider has required credentials."""
+        provider = self.ai_provider.strip().lower()
+        if provider == "huggingface":
+            return self.has_hf_token
+        if provider == "together":
+            return self.has_together_api_key
+        if provider == "fal":
+            return self.has_fal_key
+        if provider in ("pollinations", "local_diffusers"):
+            return True
+        return False
+
+    @property
     def active_model_id(self) -> str:
         """Return the active model identifier for the configured provider."""
-        if self.ai_provider == "local_diffusers":
+        provider = self.ai_provider.strip().lower()
+        if provider == "local_diffusers":
             return self.local_model_id
+        if provider == "pollinations":
+            return self.pollinations_model_id
+        if provider == "together":
+            return self.together_model_id
+        if provider == "fal":
+            return self.fal_model_id
         return self.hf_model_id
 
     def public_summary(self) -> Dict[str, object]:
@@ -95,6 +137,9 @@ class AppConfig:
             "active_model_id": self.active_model_id,
             "hf_inference_provider": self.hf_inference_provider,
             "has_hf_token": self.has_hf_token,
+            "has_pollinations_api_key": self.has_pollinations_api_key,
+            "has_together_api_key": self.has_together_api_key,
+            "has_fal_key": self.has_fal_key,
             "request_timeout_sec": self.ai_request_timeout,
             "output_directory": str(self.output_directory),
             "database_path": str(self.database_path),
@@ -111,6 +156,13 @@ def load_config() -> AppConfig:
     hf_model_id = _get_setting("HF_MODEL_ID", "black-forest-labs/FLUX.1-schnell")
     hf_inference_provider = _get_setting("HF_INFERENCE_PROVIDER", "auto") or "auto"
     local_model_id = _get_setting("LOCAL_MODEL_ID", "stabilityai/stable-diffusion-xl-base-1.0")
+    pollinations_api_key = _get_setting("POLLINATIONS_API_KEY", "")
+    pollinations_model_id = _get_setting("POLLINATIONS_MODEL_ID", "flux")
+    together_api_key = _get_setting("TOGETHER_API_KEY", "")
+    together_model_id = _get_setting("TOGETHER_MODEL_ID", "black-forest-labs/FLUX.1-schnell-Free")
+    fal_key = _get_setting("FAL_KEY", "")
+    fal_model_id = _get_setting("FAL_MODEL_ID", "fal-ai/flux/schnell")
+
     timeout = _parse_int(_get_setting("AI_REQUEST_TIMEOUT"), default=120, minimum=10)
     output_dir = _resolve_path(_get_setting("OUTPUT_DIRECTORY", "generated_designs"), "generated_designs")
     db_path = _resolve_path(_get_setting("DATABASE_PATH", "data/stylegen.db"), "data/stylegen.db")
@@ -133,6 +185,12 @@ def load_config() -> AppConfig:
         database_path=db_path,
         log_level=log_level,
         max_upload_size_mb=max_upload_mb,
+        pollinations_api_key=pollinations_api_key,
+        pollinations_model_id=pollinations_model_id,
+        together_api_key=together_api_key,
+        together_model_id=together_model_id,
+        fal_key=fal_key,
+        fal_model_id=fal_model_id,
     )
 
 
@@ -149,11 +207,12 @@ def configure_logging(level_name: str = "INFO") -> None:
         root_logger.setLevel(numeric_level)
 
 
-def save_hf_token_to_env(token: str, env_path: Path | None = None) -> Path:
-    """Persist a Hugging Face token safely into the local git-ignored .env file."""
-    cleaned = token.replace("\r", "").replace("\n", "").strip()
-    if not cleaned:
-        raise ValueError("Hugging Face token cannot be empty.")
+def save_env_setting(key: str, value: str, env_path: Path | None = None) -> Path:
+    """Persist an environment setting safely into the local git-ignored .env file."""
+    clean_key = key.strip()
+    clean_val = value.replace("\r", "").replace("\n", "").strip()
+    if not clean_key:
+        raise ValueError("Setting key cannot be empty.")
 
     target = env_path or (BASE_DIR / ".env")
     if not target.exists():
@@ -161,20 +220,28 @@ def save_hf_token_to_env(token: str, env_path: Path | None = None) -> Path:
         if example.is_file():
             target.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
         else:
-            target.write_text("AI_PROVIDER=huggingface\nHF_TOKEN=\n", encoding="utf-8")
+            target.write_text(f"AI_PROVIDER=huggingface\n{clean_key}=\n", encoding="utf-8")
 
     lines = target.read_text(encoding="utf-8").splitlines()
     updated = False
     new_lines: list[str] = []
     for line in lines:
-        if line.strip().startswith("HF_TOKEN="):
-            new_lines.append(f"HF_TOKEN={cleaned}")
+        if line.strip().startswith(f"{clean_key}="):
+            new_lines.append(f"{clean_key}={clean_val}")
             updated = True
         else:
             new_lines.append(line)
 
     if not updated:
-        new_lines.append(f"HF_TOKEN={cleaned}")
+        new_lines.append(f"{clean_key}={clean_val}")
 
     target.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
     return target
+
+
+def save_hf_token_to_env(token: str, env_path: Path | None = None) -> Path:
+    """Persist a Hugging Face token safely into the local git-ignored .env file."""
+    cleaned = token.replace("\r", "").replace("\n", "").strip()
+    if not cleaned:
+        raise ValueError("Hugging Face token cannot be empty.")
+    return save_env_setting("HF_TOKEN", cleaned, env_path=env_path)

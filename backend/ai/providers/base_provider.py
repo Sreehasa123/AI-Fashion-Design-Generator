@@ -30,6 +30,10 @@ class RateLimitError(AIProviderError):
     """Raised when the provider rate limit or quota is exceeded (HTTP 429)."""
 
 
+class PaymentRequiredError(AIProviderError):
+    """Raised when the provider requires payment or has insufficient credits (HTTP 402)."""
+
+
 class ModelUnavailableError(AIProviderError):
     """Raised when a model endpoint is unavailable, loading, or unsupported (HTTP 404/503)."""
 

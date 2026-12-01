@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import random
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from backend.ai.model_config import (
     ModelCapabilities,
@@ -18,8 +18,11 @@ from backend.ai.providers.base_provider import (
     GenerationOutput,
     GenerationParams,
 )
+from backend.ai.providers.fal_provider import FalProvider
 from backend.ai.providers.huggingface_provider import HuggingFaceProvider
 from backend.ai.providers.local_diffusers_provider import LocalDiffusersProvider
+from backend.ai.providers.pollinations_provider import PollinationsProvider
+from backend.ai.providers.together_provider import TogetherProvider
 from backend.utils.validators import DesignRequest
 from config import AppConfig
 
@@ -35,6 +38,58 @@ class BatchGenerationResult:
     capabilities: Optional[ModelCapabilities] = None
 
 
+ProviderFactory = Callable[[AppConfig, str], BaseImageProvider]
+
+
+def _build_huggingface_provider(config: AppConfig, model_id: str) -> BaseImageProvider:
+    return HuggingFaceProvider(
+        api_token=config.hf_token,
+        model_id=model_id,
+        inference_provider=config.hf_inference_provider,
+        timeout=config.ai_request_timeout,
+    )
+
+
+def _build_pollinations_provider(config: AppConfig, model_id: str) -> BaseImageProvider:
+    return PollinationsProvider(
+        model_id=model_id,
+        api_key=config.pollinations_api_key,
+        timeout=config.ai_request_timeout,
+    )
+
+
+def _build_together_provider(config: AppConfig, model_id: str) -> BaseImageProvider:
+    return TogetherProvider(
+        api_key=config.together_api_key,
+        model_id=model_id,
+        timeout=config.ai_request_timeout,
+    )
+
+
+def _build_fal_provider(config: AppConfig, model_id: str) -> BaseImageProvider:
+    return FalProvider(
+        api_key=config.fal_key,
+        model_id=model_id,
+        timeout=config.ai_request_timeout,
+    )
+
+
+def _build_local_diffusers_provider(config: AppConfig, model_id: str) -> BaseImageProvider:
+    return LocalDiffusersProvider(
+        model_id=model_id,
+        hf_token=config.hf_token,
+    )
+
+
+PROVIDER_FACTORIES: Dict[str, ProviderFactory] = {
+    "huggingface": _build_huggingface_provider,
+    "pollinations": _build_pollinations_provider,
+    "together": _build_together_provider,
+    "fal": _build_fal_provider,
+    "local_diffusers": _build_local_diffusers_provider,
+}
+
+
 def create_provider(
     config: AppConfig,
     override_model_id: Optional[str] = None,
@@ -45,20 +100,10 @@ def create_provider(
 
     validate_provider_and_model(provider_name, model_id)
 
-    if provider_name == "huggingface":
-        return HuggingFaceProvider(
-            api_token=config.hf_token,
-            model_id=model_id,
-            inference_provider=config.hf_inference_provider,
-            timeout=config.ai_request_timeout,
-        )
-    if provider_name == "local_diffusers":
-        return LocalDiffusersProvider(
-            model_id=model_id,
-            hf_token=config.hf_token,
-        )
-
-    raise ModelConfigurationError(f"Unsupported AI provider: '{provider_name}'.")
+    factory = PROVIDER_FACTORIES.get(provider_name)
+    if factory is None:
+        raise ModelConfigurationError(f"Unsupported AI provider: '{provider_name}'.")
+    return factory(config, model_id)
 
 
 class ImageGenerator:

@@ -7,8 +7,13 @@ from typing import Any, Dict, List, Optional
 
 import streamlit as st
 
-from backend.ai.model_config import MODEL_REGISTRY, ModelConfigurationError
-from backend.ai.providers.base_provider import AIProviderError
+from backend.ai.model_config import (
+    MODEL_REGISTRY,
+    PROVIDER_LABELS,
+    ModelConfigurationError,
+    get_models_for_provider,
+)
+from backend.ai.providers.base_provider import AIProviderError, PaymentRequiredError
 from backend.database.models import DesignRecord
 from backend.services.design_service import DesignService
 from backend.utils.fashion_catalog import (
@@ -156,28 +161,35 @@ def render_fashion_form_page(config: AppConfig, service: DesignService) -> None:
         ),
     )
 
-    if config.ai_provider == "huggingface" and not config.has_hf_token:
+    if not config.active_provider_has_credentials:
+        provider_label = PROVIDER_LABELS.get(config.ai_provider, config.ai_provider)
+        pending_map = {
+            "huggingface": ("HF_TOKEN", "pending_hf_token"),
+            "together": ("TOGETHER_API_KEY", "pending_together_key"),
+            "fal": ("FAL_KEY", "pending_fal_key"),
+        }
+        env_key, pending_key = pending_map.get(config.ai_provider, ("API_KEY", "pending_hf_token"))
         with st.container(border=True):
             st.warning(
-                "**HF_TOKEN is not configured yet.** Paste your Hugging Face Access Token below "
-                "(or in the left sidebar) to enable real AI image generation."
+                f"**`{env_key}` is not configured for {provider_label}.** Paste your key below, "
+                "use the left sidebar, or switch **AI Provider** in the sidebar."
             )
             t_col1, t_col2 = st.columns([3, 1])
             with t_col1:
                 inline_token = st.text_input(
-                    "Paste Hugging Face Token (HF_TOKEN)",
+                    f"Paste {env_key}",
                     type="password",
-                    placeholder="hf_...",
+                    placeholder="Paste your provider API key...",
                     key="inline_hf_token_input",
                 ).strip()
             with t_col2:
                 st.markdown("<div style='height: 1.75rem;'></div>", unsafe_allow_html=True)
                 if st.button("Apply Token", key="apply_inline_hf_token", use_container_width=True):
                     if inline_token:
-                        st.session_state["pending_hf_token"] = inline_token
+                        st.session_state[pending_key] = inline_token
                         st.rerun()
                     else:
-                        st.error("Please paste a valid Hugging Face token first.")
+                        st.error("Please paste a valid API key first.")
 
     # Active Model Info & Optional Override (from verified registry)
     render_section_header("1. Collection, Garment & Textile")
@@ -290,7 +302,9 @@ def render_fashion_form_page(config: AppConfig, service: DesignService) -> None:
 
     # Model & Inference Parameters (strictly capability-aware)
     render_section_header("6. AI Model & Generation Controls")
-    model_choices = list(MODEL_REGISTRY.keys())
+    model_choices = get_models_for_provider(config.ai_provider)
+    if not model_choices:
+        model_choices = list(MODEL_REGISTRY.keys())
     if config.active_model_id not in model_choices:
         model_choices.insert(0, config.active_model_id)
 
@@ -298,12 +312,13 @@ def render_fashion_form_page(config: AppConfig, service: DesignService) -> None:
         "Active Pretrained Model",
         options=model_choices,
         index=model_choices.index(config.active_model_id),
-        help="Defaults to HF_MODEL_ID / LOCAL_MODEL_ID from your environment configuration.",
-        key="form_model_select",
+        help=f"Models compatible with provider '{config.ai_provider}'.",
+        key=f"form_model_select_{config.ai_provider}",
     )
     capabilities = service.get_active_capabilities(override_model_id=selected_model_id)
     st.caption(
-        f"**License:** {capabilities.license_name} | **Hardware:** {capabilities.hardware_requirement}"
+        f"**Provider:** `{config.ai_provider}` | **License:** {capabilities.license_name} | "
+        f"**Hardware:** {capabilities.hardware_requirement}"
     )
 
     dim_labels = {f"{w} x {h}": (w, h) for (w, h) in capabilities.supported_dimensions}
@@ -323,13 +338,17 @@ def render_fashion_form_page(config: AppConfig, service: DesignService) -> None:
             key="form_variations",
         )
     with g3:
-        num_steps = st.slider(
-            "Inference Steps",
-            min_value=capabilities.min_steps,
-            max_value=capabilities.max_steps,
-            value=capabilities.default_steps,
-            key=f"form_steps_{selected_model_id}",
-        )
+        if capabilities.supports_num_inference_steps and capabilities.max_steps > capabilities.min_steps:
+            num_steps: Optional[int] = st.slider(
+                "Inference Steps",
+                min_value=capabilities.min_steps,
+                max_value=capabilities.max_steps,
+                value=capabilities.default_steps,
+                key=f"form_steps_{selected_model_id}",
+            )
+        else:
+            num_steps = None
+            st.info("Steps managed automatically by provider.")
     with g4:
         seed_mode = st.radio(
             "Seed Mode",
@@ -470,6 +489,11 @@ def render_fashion_form_page(config: AppConfig, service: DesignService) -> None:
         except ModelConfigurationError as exc:
             progress_bar.empty()
             st.error(f"**Configuration Error:** {exc}")
+        except PaymentRequiredError as exc:
+            progress_bar.empty()
+            st.error(f"**Insufficient Credits / Payment Required (HTTP 402):** {exc}")
+            if exc.remediation:
+                st.info(f"**Recommended Next Steps:**\n\n{exc.remediation}")
         except AIProviderError as exc:
             progress_bar.empty()
             st.error(f"**AI Generation Error:** {exc}")

@@ -23,6 +23,7 @@ from backend.ai.providers.base_provider import (
     MissingCredentialsError,
     ModelUnavailableError,
     NetworkTimeoutError,
+    PaymentRequiredError,
     RateLimitError,
 )
 from backend.utils.image_utils import ensure_rgb_image
@@ -149,6 +150,18 @@ class HuggingFaceProvider(BaseImageProvider):
                 ),
                 status_code=status_code,
             )
+        if status_code == 402:
+            return PaymentRequiredError(
+                "Hugging Face returned HTTP 402 Payment Required: your account has insufficient "
+                "or exhausted inference credits for this model.",
+                remediation=(
+                    "1. Switch **AI Provider** in the left sidebar (or `AI_PROVIDER` in `.env`) to "
+                    "`pollinations`, `together`, `fal`, or `local_diffusers`.\n"
+                    "2. Or add Inference Providers credits / upgrade to Hugging Face PRO at "
+                    "https://huggingface.co/settings/billing."
+                ),
+                status_code=402,
+            )
         if status_code == 429:
             return RateLimitError(
                 "Hugging Face Inference API rate limit or monthly credit quota reached.",
@@ -229,6 +242,23 @@ class HuggingFaceProvider(BaseImageProvider):
                 raise InvalidCredentialsError(
                     "Authentication failed with Hugging Face Inference API.",
                     remediation="Verify your `HF_TOKEN` in `.env` has Inference Providers access.",
+                ) from exc
+            lowered_err = str(exc).lower()
+            if (
+                "402" in lowered_err
+                or "payment required" in lowered_err
+                or "prepaid credits" in lowered_err
+                or "monthly included credits" in lowered_err
+                or "insufficient" in lowered_err
+            ):
+                raise PaymentRequiredError(
+                    "Hugging Face returned HTTP 402 Payment Required: insufficient inference credits.",
+                    remediation=(
+                        "Switch **AI Provider** in the sidebar (or `AI_PROVIDER` in `.env`) to "
+                        "`pollinations`, `together`, `fal`, or `local_diffusers`, or add Hugging Face "
+                        "billing credits at https://huggingface.co/settings/billing."
+                    ),
+                    status_code=402,
                 ) from exc
             if "429" in str(exc):
                 raise RateLimitError(

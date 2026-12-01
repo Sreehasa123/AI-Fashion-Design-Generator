@@ -32,10 +32,12 @@ def render_home_page(config: AppConfig, service: DesignService) -> None:
     total_garments = sum(len(v) for v in GARMENTS_BY_COLLECTION.values())
     capabilities = get_model_capabilities(config.active_model_id)
 
-    if config.ai_provider == "huggingface":
-        readiness_label = "Ready" if config.has_hf_token else "Token Needed"
-    else:
+    if config.ai_provider == "local_diffusers":
         readiness_label = "Local Mode"
+    elif config.ai_provider == "pollinations":
+        readiness_label = "Key Set" if config.has_pollinations_api_key else "Ready (Free Tier)"
+    else:
+        readiness_label = "Ready" if config.active_provider_has_credentials else "Key Needed"
 
     col1, col2, col3, col4 = st.columns(4)
     with col1:
@@ -47,19 +49,19 @@ def render_home_page(config: AppConfig, service: DesignService) -> None:
     with col4:
         render_metric_card("API Status", readiness_label)
 
-    if config.ai_provider == "huggingface" and not config.has_hf_token:
+    if not config.active_provider_has_credentials:
         st.warning(
-            "**Hugging Face API Token Required for Image Generation:** "
-            "No `HF_TOKEN` was detected yet. Paste your Hugging Face Access Token into the "
-            "**Hugging Face Token (HF_TOKEN)** box in the left sidebar (or save it in `.env`) "
-            "to generate real AI fashion imagery."
+            f"**API Key Required for `{config.ai_provider}`:** "
+            "Paste your API key into the left sidebar under **Studio Configuration** (or add it to `.env`), "
+            "or switch **AI Provider** in the sidebar to `pollinations`, `together`, `fal`, or `local_diffusers`."
         )
-        with st.expander("Quick Setup Instructions (2 Minutes)", expanded=False):
+        with st.expander("Provider Setup Guide", expanded=False):
             st.markdown(
                 """
-                1. Sign in to [Hugging Face](https://huggingface.co/settings/tokens) and create an Access Token with **Make calls to Inference Providers** enabled.
-                2. Paste the token directly into the **Hugging Face Token (HF_TOKEN)** field in the left sidebar (and optionally click **Save Token to Local .env**).
-                3. Or set `HF_TOKEN=hf_your_token_here` inside `.env` and refresh the page.
+                - **Hugging Face (`huggingface`):** Create a token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens). If you hit **HTTP 402 Payment Required** (insufficient credits), switch providers in the sidebar.
+                - **Pollinations AI (`pollinations`):** Supports free starter tiers / keys at [enter.pollinations.ai](https://enter.pollinations.ai).
+                - **Together AI (`together`):** Create a key at [api.together.xyz/settings/api-keys](https://api.together.xyz/settings/api-keys) (supports `FLUX.1-schnell-Free`).
+                - **Fal.ai (`fal`):** Create a key at [fal.ai/dashboard/keys](https://fal.ai/dashboard/keys).
                 """
             )
 

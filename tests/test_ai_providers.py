@@ -1,5 +1,7 @@
 """Tests for AI provider configuration, error handling, and mocked generation."""
 
+import base64
+import io
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,6 +9,7 @@ import requests
 from huggingface_hub.errors import HfHubHTTPError
 from PIL import Image
 
+from backend.ai.image_generator import create_provider
 from backend.ai.model_config import ModelConfigurationError, validate_provider_and_model
 from backend.ai.providers.base_provider import (
     GenerationFailedError,
@@ -15,9 +18,13 @@ from backend.ai.providers.base_provider import (
     MissingCredentialsError,
     ModelUnavailableError,
     NetworkTimeoutError,
+    PaymentRequiredError,
     RateLimitError,
 )
+from backend.ai.providers.fal_provider import FalProvider
 from backend.ai.providers.huggingface_provider import HuggingFaceProvider
+from backend.ai.providers.pollinations_provider import PollinationsProvider
+from backend.ai.providers.together_provider import TogetherProvider
 from backend.services.design_service import DesignService
 from config import AppConfig
 
@@ -103,6 +110,7 @@ def _make_hf_http_error(status_code: int) -> HfHubHTTPError:
     "status_code,expected_exc",
     [
         (401, InvalidCredentialsError),
+        (402, PaymentRequiredError),
         (403, InvalidCredentialsError),
         (429, RateLimitError),
         (404, ModelUnavailableError),
@@ -187,3 +195,115 @@ def test_design_service_end_to_end_mocked_success_and_failure(tmp_path):
     assert len(failed_history) == 1
     assert failed_history[0].status == "failed"
     assert failed_history[0].image_path == ""
+
+
+def _png_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), color=(180, 120, 210)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_huggingface_402_string_fallback_raises_payment_required():
+    provider = HuggingFaceProvider(
+        api_token="hf_dummy",
+        model_id="black-forest-labs/FLUX.1-schnell",
+    )
+    mock_client = MagicMock()
+    mock_client.text_to_image.side_effect = RuntimeError(
+        "402 Client Error: Payment Required — you have exceeded your monthly included credits"
+    )
+    with patch.object(provider, "_build_client", return_value=mock_client):
+        with pytest.raises(PaymentRequiredError, match="402"):
+            provider.generate(GenerationParams(prompt="Silk Anarkali"))
+
+
+def test_pollinations_provider_success_and_errors():
+    provider = PollinationsProvider(model_id="flux", api_key="sk_test")
+
+    ok_resp = MagicMock(status_code=200, content=_png_bytes())
+    with patch("backend.ai.providers.pollinations_provider.requests.get", return_value=ok_resp):
+        out = provider.generate(GenerationParams(prompt="Lavender silk saree", seed=77))
+    assert out.provider_name == "pollinations"
+    assert out.seed_used == 77
+
+    pay_resp = MagicMock(status_code=402, text="Payment Required")
+    with patch("backend.ai.providers.pollinations_provider.requests.get", return_value=pay_resp):
+        with pytest.raises(PaymentRequiredError):
+            provider.generate(GenerationParams(prompt="Lavender silk saree"))
+
+    bad_resp = MagicMock(status_code=200, content=b"not-an-image")
+    with patch("backend.ai.providers.pollinations_provider.requests.get", return_value=bad_resp):
+        with pytest.raises(GenerationFailedError):
+            provider.generate(GenerationParams(prompt="Lavender silk saree"))
+
+
+def test_together_provider_success_and_errors():
+    missing = TogetherProvider(api_key="", model_id="black-forest-labs/FLUX.1-schnell-Free")
+    with pytest.raises(MissingCredentialsError):
+        missing.generate(GenerationParams(prompt="Silk kurti"))
+
+    provider = TogetherProvider(api_key="together_test", model_id="black-forest-labs/FLUX.1-schnell-Free")
+    b64_img = base64.b64encode(_png_bytes()).decode("ascii")
+    ok_resp = MagicMock(status_code=200)
+    ok_resp.json.return_value = {"data": [{"b64_json": b64_img}]}
+
+    with patch("backend.ai.providers.together_provider.requests.post", return_value=ok_resp):
+        out = provider.generate(GenerationParams(prompt="Silk kurti", seed=55))
+    assert out.provider_name == "together"
+    assert out.seed_used == 55
+
+    pay_resp = MagicMock(status_code=402, text="Insufficient credits")
+    with patch("backend.ai.providers.together_provider.requests.post", return_value=pay_resp):
+        with pytest.raises(PaymentRequiredError):
+            provider.generate(GenerationParams(prompt="Silk kurti"))
+
+
+def test_fal_provider_success_and_errors():
+    missing = FalProvider(api_key="", model_id="fal-ai/flux/schnell")
+    with pytest.raises(MissingCredentialsError):
+        missing.generate(GenerationParams(prompt="Velvet sherwani"))
+
+    provider = FalProvider(api_key="fal_test", model_id="fal-ai/flux/schnell")
+    post_resp = MagicMock(status_code=200)
+    post_resp.json.return_value = {"images": [{"url": "https://cdn.fal.media/out.png"}], "seed": 99}
+    img_resp = MagicMock(status_code=200, content=_png_bytes())
+    img_resp.raise_for_status = MagicMock()
+
+    with patch("backend.ai.providers.fal_provider.requests.post", return_value=post_resp):
+        with patch("backend.ai.providers.fal_provider.requests.get", return_value=img_resp):
+            out = provider.generate(GenerationParams(prompt="Velvet sherwani", seed=99))
+    assert out.provider_name == "fal"
+    assert out.seed_used == 99
+
+    pay_resp = MagicMock(status_code=402, text="Balance exhausted")
+    with patch("backend.ai.providers.fal_provider.requests.post", return_value=pay_resp):
+        with pytest.raises(PaymentRequiredError):
+            provider.generate(GenerationParams(prompt="Velvet sherwani"))
+
+
+def test_create_provider_switches_between_backends(tmp_path):
+    for prov_name, expected_cls in [
+        ("huggingface", HuggingFaceProvider),
+        ("pollinations", PollinationsProvider),
+        ("together", TogetherProvider),
+        ("fal", FalProvider),
+    ]:
+        cfg = AppConfig(
+            app_name="STYLEGEN AI",
+            app_subtitle="Test",
+            ai_provider=prov_name,
+            hf_token="hf_t",
+            hf_model_id="black-forest-labs/FLUX.1-schnell",
+            hf_inference_provider="auto",
+            local_model_id="stabilityai/stable-diffusion-xl-base-1.0",
+            ai_request_timeout=30,
+            output_directory=tmp_path / "gen",
+            database_path=tmp_path / "db.sqlite",
+            log_level="INFO",
+            max_upload_size_mb=5,
+            pollinations_api_key="sk_p",
+            together_api_key="t_k",
+            fal_key="f_k",
+        )
+        instance = create_provider(cfg)
+        assert isinstance(instance, expected_cls)

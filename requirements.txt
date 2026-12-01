@@ -4,7 +4,8 @@
 # Core Web Framework
 streamlit>=1.41.0
 
-# AI & Hugging Face Ecosystem
+# AI Providers & HTTP Clients
+# (Hugging Face uses huggingface-hub; Pollinations, Together AI, and Fal.ai use requests + Pillow)
 huggingface-hub>=0.28.0
 requests>=2.32.0
 

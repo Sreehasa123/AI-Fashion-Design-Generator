@@ -47,6 +47,11 @@ def test_streamlit_navigation_and_dynamic_form(tmp_path, monkeypatch):
     assert at.session_state["session_hf_token"] == "hf_test_ui_token"
     assert any("HF_TOKEN configured" in s.value for s in at.sidebar.success)
 
+    # Switching providers in sidebar updates model choices cleanly
+    for prov in ("pollinations", "together", "fal", "huggingface"):
+        at.sidebar.selectbox(key="sidebar_ai_provider").set_value(prov).run()
+        assert not at.exception
+
 
 def test_save_hf_token_to_env(tmp_path):
     env_file = tmp_path / ".env"
