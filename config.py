@@ -147,3 +147,34 @@ def configure_logging(level_name: str = "INFO") -> None:
         )
     else:
         root_logger.setLevel(numeric_level)
+
+
+def save_hf_token_to_env(token: str, env_path: Path | None = None) -> Path:
+    """Persist a Hugging Face token safely into the local git-ignored .env file."""
+    cleaned = token.replace("\r", "").replace("\n", "").strip()
+    if not cleaned:
+        raise ValueError("Hugging Face token cannot be empty.")
+
+    target = env_path or (BASE_DIR / ".env")
+    if not target.exists():
+        example = BASE_DIR / ".env.example"
+        if example.is_file():
+            target.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            target.write_text("AI_PROVIDER=huggingface\nHF_TOKEN=\n", encoding="utf-8")
+
+    lines = target.read_text(encoding="utf-8").splitlines()
+    updated = False
+    new_lines: list[str] = []
+    for line in lines:
+        if line.strip().startswith("HF_TOKEN="):
+            new_lines.append(f"HF_TOKEN={cleaned}")
+            updated = True
+        else:
+            new_lines.append(line)
+
+    if not updated:
+        new_lines.append(f"HF_TOKEN={cleaned}")
+
+    target.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    return target

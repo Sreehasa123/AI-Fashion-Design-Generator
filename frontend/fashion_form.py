@@ -157,10 +157,27 @@ def render_fashion_form_page(config: AppConfig, service: DesignService) -> None:
     )
 
     if config.ai_provider == "huggingface" and not config.has_hf_token:
-        st.warning(
-            "**HF_TOKEN is not configured yet.** You can test dynamic garment options and preview "
-            "synthesized prompts below, but image generation requires a valid `HF_TOKEN` in `.env`."
-        )
+        with st.container(border=True):
+            st.warning(
+                "**HF_TOKEN is not configured yet.** Paste your Hugging Face Access Token below "
+                "(or in the left sidebar) to enable real AI image generation."
+            )
+            t_col1, t_col2 = st.columns([3, 1])
+            with t_col1:
+                inline_token = st.text_input(
+                    "Paste Hugging Face Token (HF_TOKEN)",
+                    type="password",
+                    placeholder="hf_...",
+                    key="inline_hf_token_input",
+                ).strip()
+            with t_col2:
+                st.markdown("<div style='height: 1.75rem;'></div>", unsafe_allow_html=True)
+                if st.button("Apply Token", key="apply_inline_hf_token", use_container_width=True):
+                    if inline_token:
+                        st.session_state["pending_hf_token"] = inline_token
+                        st.rerun()
+                    else:
+                        st.error("Please paste a valid Hugging Face token first.")
 
     # Active Model Info & Optional Override (from verified registry)
     render_section_header("1. Collection, Garment & Textile")

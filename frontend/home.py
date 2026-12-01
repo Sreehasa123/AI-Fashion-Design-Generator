@@ -50,17 +50,16 @@ def render_home_page(config: AppConfig, service: DesignService) -> None:
     if config.ai_provider == "huggingface" and not config.has_hf_token:
         st.warning(
             "**Hugging Face API Token Required for Image Generation:** "
-            "No `HF_TOKEN` was detected in your environment. You can explore the studio form and "
-            "preview prompts right now, and add your free Hugging Face Inference token in `.env` "
+            "No `HF_TOKEN` was detected yet. Paste your Hugging Face Access Token into the "
+            "**Hugging Face Token (HF_TOKEN)** box in the left sidebar (or save it in `.env`) "
             "to generate real AI fashion imagery."
         )
         with st.expander("Quick Setup Instructions (2 Minutes)", expanded=False):
             st.markdown(
                 """
                 1. Sign in to [Hugging Face](https://huggingface.co/settings/tokens) and create an Access Token with **Make calls to Inference Providers** enabled.
-                2. Copy `.env.example` to `.env` in the project root folder.
-                3. Set `HF_TOKEN=hf_your_token_here` inside `.env`.
-                4. Restart the Streamlit server and generate your first design.
+                2. Paste the token directly into the **Hugging Face Token (HF_TOKEN)** field in the left sidebar (and optionally click **Save Token to Local .env**).
+                3. Or set `HF_TOKEN=hf_your_token_here` inside `.env` and refresh the page.
                 """
             )
 
