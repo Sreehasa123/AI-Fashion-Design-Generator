@@ -1,0 +1,27 @@
+# ==============================================================================
+# STYLEGEN AI - Python Dependencies
+# ==============================================================================
+# Core Web Framework
+streamlit>=1.41.0
+
+# AI & Hugging Face Ecosystem
+huggingface-hub>=0.28.0
+requests>=2.32.0
+
+# Image Processing & Scientific Computing
+Pillow>=10.4.0
+numpy>=1.26.4
+opencv-python-headless>=4.10.0
+
+# Environment & Configuration
+python-dotenv>=1.0.1
+
+# Testing
+pytest>=8.3.0
+
+# Optional Local Diffusers Inference (uncomment only if running locally with a CUDA/MPS GPU)
+# torch>=2.5.0
+# diffusers>=0.32.0
+# transformers>=4.47.0
+# accelerate>=1.2.0
+# safetensors>=0.4.5

@@ -1,0 +1,125 @@
+"""Application configuration and environment management for STYLEGEN AI."""
+
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
+
+
+def _parse_int(value: str | None, default: int, minimum: int = 1) -> int:
+    """Safely parse an integer environment variable with a lower bound."""
+    if value is None or not value.strip():
+        return default
+    try:
+        parsed = int(value.strip())
+        return max(minimum, parsed)
+    except ValueError:
+        return default
+
+
+def _resolve_path(raw_path: str, default_relative: str) -> Path:
+    """Resolve a configured relative or absolute path anchored at BASE_DIR."""
+    candidate = Path(raw_path.strip()) if raw_path and raw_path.strip() else Path(default_relative)
+    if not candidate.is_absolute():
+        candidate = (BASE_DIR / candidate).resolve()
+    return candidate
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    """Immutable runtime configuration loaded from environment variables."""
+
+    app_name: str
+    app_subtitle: str
+    ai_provider: str
+    hf_token: str
+    hf_model_id: str
+    hf_inference_provider: str
+    local_model_id: str
+    ai_request_timeout: int
+    output_directory: Path
+    database_path: Path
+    log_level: str
+    max_upload_size_mb: int
+    supported_image_formats: tuple[str, ...] = ("png", "jpg", "jpeg", "webp")
+
+    @property
+    def has_hf_token(self) -> bool:
+        """Return True when a non-empty Hugging Face token is configured."""
+        return bool(self.hf_token and self.hf_token.strip())
+
+    @property
+    def active_model_id(self) -> str:
+        """Return the active model identifier for the configured provider."""
+        if self.ai_provider == "local_diffusers":
+            return self.local_model_id
+        return self.hf_model_id
+
+    def public_summary(self) -> Dict[str, object]:
+        """Return non-sensitive configuration details safe for UI display."""
+        return {
+            "app_name": self.app_name,
+            "ai_provider": self.ai_provider,
+            "active_model_id": self.active_model_id,
+            "hf_inference_provider": self.hf_inference_provider,
+            "has_hf_token": self.has_hf_token,
+            "request_timeout_sec": self.ai_request_timeout,
+            "output_directory": str(self.output_directory),
+            "database_path": str(self.database_path),
+            "max_upload_size_mb": self.max_upload_size_mb,
+        }
+
+
+def load_config() -> AppConfig:
+    """Load configuration from environment variables and ensure directories exist."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
+
+    ai_provider = os.getenv("AI_PROVIDER", "huggingface").strip().lower() or "huggingface"
+    hf_token = os.getenv("HF_TOKEN", "").strip()
+    hf_model_id = os.getenv("HF_MODEL_ID", "black-forest-labs/FLUX.1-schnell").strip()
+    hf_inference_provider = os.getenv("HF_INFERENCE_PROVIDER", "auto").strip() or "auto"
+    local_model_id = os.getenv("LOCAL_MODEL_ID", "stabilityai/stable-diffusion-xl-base-1.0").strip()
+    timeout = _parse_int(os.getenv("AI_REQUEST_TIMEOUT"), default=120, minimum=10)
+    output_dir = _resolve_path(os.getenv("OUTPUT_DIRECTORY", "generated_designs"), "generated_designs")
+    db_path = _resolve_path(os.getenv("DATABASE_PATH", "data/stylegen.db"), "data/stylegen.db")
+    log_level = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
+    max_upload_mb = _parse_int(os.getenv("MAX_UPLOAD_SIZE_MB"), default=5, minimum=1)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    return AppConfig(
+        app_name="STYLEGEN AI",
+        app_subtitle="Intelligent Fashion Design Generator",
+        ai_provider=ai_provider,
+        hf_token=hf_token,
+        hf_model_id=hf_model_id,
+        hf_inference_provider=hf_inference_provider,
+        local_model_id=local_model_id,
+        ai_request_timeout=timeout,
+        output_directory=output_dir,
+        database_path=db_path,
+        log_level=log_level,
+        max_upload_size_mb=max_upload_mb,
+    )
+
+
+def configure_logging(level_name: str = "INFO") -> None:
+    """Configure root logging with a clean, consistent format without secrets."""
+    numeric_level = getattr(logging, level_name.upper(), logging.INFO)
+    root_logger = logging.getLogger()
+    if not root_logger.handlers:
+        logging.basicConfig(
+            level=numeric_level,
+            format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        )
+    else:
+        root_logger.setLevel(numeric_level)
